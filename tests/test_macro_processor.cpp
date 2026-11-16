@@ -9,10 +9,14 @@
 #include <string>
 
 namespace {
+// check mantém as verificações ativas inclusive em builds Release, ao contrário
+// de assert, que pode ser removido quando NDEBUG está definido.
 void check(bool condition, const std::string& message) {
     if (!condition) throw std::runtime_error(message);
 }
 
+// Executa um cenário inválido e confirma que o diagnóstico contém a informação
+// relevante. Também falha se o processador aceitar o fonte por engano.
 void expect_error(const MacroProcessor& processor, const std::string& source, const std::string& part) {
     try { processor.process(source); }
     catch (const std::exception& error) {
@@ -25,6 +29,7 @@ void expect_error(const MacroProcessor& processor, const std::string& source, co
 
 int main() {
     try {
+        // Cada chamada de process começa com uma tabela de macros vazia.
         MacroProcessor processor;
 
         // Uma chamada comum é retirada do fonte e substituída pelo corpo com
@@ -61,6 +66,8 @@ int main() {
             "VALUE WORD 0\n"
             "      END P\n");
         const auto first=nested_call.find("LDA VALUE");
+        // Encontrar a instrução duas vezes comprova que as duas chamadas INCR
+        // existentes dentro de DOUBLE foram efetivamente expandidas.
         check(first!=std::string::npos && nested_call.find("LDA VALUE",first+1)!=std::string::npos,"chamadas aninhadas");
 
         // A definição INNER só é instalada quando OUTER é expandida. O corpo
@@ -91,6 +98,8 @@ int main() {
         machine.run(20);
         check(machine.error().empty() && machine.word(12)==5,"integração macro, montador e executor");
 
+        // Falhas estruturais devem ser detectadas ainda no pré-processamento,
+        // antes de qualquer uma das duas passagens do montador.
         expect_error(processor,"A MACRO &X\n A &X\n MEND\nP START 0\n A 1\n END P\n","recursiva");
         expect_error(processor,"A MACRO &X\n LDA &X\nP START 0\n END P\n","MEND ausente");
         expect_error(processor,"A MACRO &X\n LDA &X\n MEND\nP START 0\n A\n END P\n","argumento ausente");
@@ -105,9 +114,11 @@ int main() {
             file<<"P START 0\n RSUB\n END P\n";
         }
         const std::string file_result=processor.process_file(input,output);
+        // O conteúdo salvo precisa ser idêntico ao texto devolvido pela API.
         std::ifstream generated(output);
         const std::string saved((std::istreambuf_iterator<char>(generated)),std::istreambuf_iterator<char>());
         check(std::filesystem::exists(output) && saved==file_result,"geração de MASMAPRG.ASM");
+        // O diretório temporário impede que o teste deixe artefatos no projeto.
         std::filesystem::remove_all(directory);
 
         std::cout<<"Macros: passagem única, aninhamentos e MASMAPRG.ASM verificados.\n";

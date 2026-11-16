@@ -9,18 +9,29 @@
 #include <stdexcept>
 #include <vector>
 
+// ============================================================================
+// PARTE 1 - LEITURA DO FONTE E ESTRUTURAS DO PROCESSADOR
+// Nesta parte ficam as funções de normalização, o reconhecimento dos campos de
+// cada linha e as estruturas que representam parâmetros, macros e seus corpos.
+// ============================================================================
 namespace {
+// Remove apenas os espaços das extremidades. Os espaços internos são mantidos
+// porque podem fazer parte de constantes e do texto que será emitido.
 std::string trim(std::string value) {
     const auto first=value.find_first_not_of(" \t\r\n");
     if (first==std::string::npos) return "";
     return value.substr(first,value.find_last_not_of(" \t\r\n")-first+1);
 }
 
+// Nomes de instruções, macros e parâmetros são comparados sem diferenciar
+// letras maiúsculas de minúsculas.
 std::string upper(std::string value) {
     std::transform(value.begin(),value.end(),value.begin(),[](unsigned char ch){ return char(std::toupper(ch)); });
     return value;
 }
 
+// Todos os erros de fonte carregam o número da linha para facilitar o
+// diagnóstico na interface e na apresentação.
 [[noreturn]] void fail(size_t line, const std::string& message) {
     throw std::runtime_error("Linha " + std::to_string(line) + ": " + message);
 }
@@ -40,12 +51,15 @@ bool assembly_word(std::string value) {
 }
 
 struct SourceLine {
+    // text preserva a linha original; number identifica sua posição no fonte.
     std::string text;
     size_t number=0;
 };
 
 struct ParsedLine {
+    // Campos do formato livre: rótulo opcional, operação e operandos restantes.
     std::string label, operation, operand;
+    // Linhas vazias e comentários são preservados, mas não interpretados.
     bool ignored=false;
 };
 
@@ -54,17 +68,22 @@ struct ParsedLine {
 ParsedLine parse_line(const std::string& text, const std::map<std::string,struct Macro>& macros);
 
 struct Formal {
+    // O nome inclui o prefixo &, por exemplo &DEST.
     std::string name;
+    // Parâmetros podem declarar um valor usado quando o argumento for omitido.
     std::string default_value;
     bool has_default=false;
 };
 
 struct Macro {
+    // Uma entrada da NAMTAB reúne cabeçalho e corpo da definição.
     std::string name;
     std::vector<Formal> formals;
     std::vector<SourceLine> body;
 };
 
+// Decide se o primeiro termo é uma operação ou um rótulo. A indentação indica
+// uma linha sem rótulo; uma macro já cadastrada também é reconhecida como op.
 ParsedLine parse_line(const std::string& text, const std::map<std::string,Macro>& macros) {
     ParsedLine result;
     const std::string clean=trim(text);
@@ -92,6 +111,12 @@ ParsedLine parse_line(const std::string& text, const std::map<std::string,Macro>
     return result;
 }
 
+// ============================================================================
+// PARTE 2 - PARÂMETROS, ARGUMENTOS E SUBSTITUIÇÃO
+// Esta parte interpreta o cabeçalho das macros, monta a ARGTAB de cada chamada
+// e troca parâmetros formais pelos argumentos efetivamente informados.
+// ============================================================================
+
 // Vírgulas dentro de constantes entre apóstrofos não separam argumentos.
 std::vector<std::string> split_arguments(const std::string& text, size_t line) {
     std::vector<std::string> result;
@@ -108,6 +133,7 @@ std::vector<std::string> split_arguments(const std::string& text, size_t line) {
     return result;
 }
 
+// Valida e normaliza um parâmetro formal, que obrigatoriamente começa por &.
 std::string parameter_name(const std::string& text, size_t line) {
     const std::string name=upper(trim(text));
     if (name.size()<2 || name[0]!='&') fail(line,"parâmetro formal deve iniciar com &: " + text);
@@ -146,6 +172,9 @@ Macro macro_header(const ParsedLine& line, size_t number) {
 
 using Arguments=std::map<std::string,std::string>;
 
+// Associa os argumentos reais aos parâmetros formais. Primeiro são consumidos
+// os posicionais; argumentos nomeados usam &NOME=VALOR; ao final entram os
+// valores padrão dos parâmetros que não foram fornecidos.
 Arguments bind_arguments(const Macro& macro, const std::string& actual_text, size_t line) {
     Arguments result;
     const auto actuals=split_arguments(actual_text,line);
@@ -192,8 +221,16 @@ std::string substitute(const std::string& text, const Arguments& arguments) {
     return result;
 }
 
+// ============================================================================
+// PARTE 3 - EXPANSÃO EM UMA PASSAGEM E GERAÇÃO DE MASMAPRG.ASM
+// O fonte é percorrido uma vez. Definições entram na NAMTAB quando encontradas;
+// chamadas são expandidas imediatamente e seu resultado continua no mesmo
+// percurso, o que permite definições e chamadas aninhadas.
+// ============================================================================
 class Expansion {
 public:
+    // Converte o texto em linhas numeradas, processa todas elas e recompõe o
+    // fonte intermediário sem as diretivas MACRO/MEND.
     std::string run(const std::string& source) {
         std::vector<SourceLine> lines;
         std::istringstream input(source);
@@ -208,6 +245,7 @@ public:
     }
 
 private:
+    // Tabela das macros que já foram definidas no ponto atual da passagem.
     std::map<std::string,Macro> macros_;
 
     // O mesmo percurso trata o fonte principal e corpos expandidos. Assim, uma
@@ -222,6 +260,8 @@ private:
             if (line.ignored) { output.push_back(source.text); continue; }
 
             if (line.operation=="MACRO") {
+                // level encontra o MEND correspondente. Uma nova diretiva
+                // MACRO dentro do corpo incrementa o nível de aninhamento.
                 Macro macro=macro_header(line,source.number);
                 size_t level=1;
                 for (++index;index<lines.size();++index) {
@@ -243,11 +283,16 @@ private:
             std::string operation=line.operation;
             if (!operation.empty() && operation[0]=='+') operation.erase(operation.begin());
             const auto found=macros_.find(operation);
+            // Uma operação que não está na NAMTAB pertence ao montador e segue
+            // inalterada para o arquivo intermediário.
             if (found==macros_.end()) { output.push_back(source.text); continue; }
+            // A pilha impede recursão direta ou indireta sem fim.
             if (std::find(stack.begin(),stack.end(),operation)!=stack.end()) fail(source.number,"chamada recursiva de macro: " + operation);
             if (stack.size()>=100) fail(source.number,"limite de expansão de macros excedido");
 
             const Arguments arguments=bind_arguments(found->second,line.operand,source.number);
+            // Primeiro substitui os parâmetros no corpo; depois processa as
+            // linhas geradas para encontrar macros internas ou novas chamadas.
             std::vector<SourceLine> expanded;
             for (const SourceLine& body_line : found->second.body)
                 expanded.push_back({substitute(body_line.text,arguments),body_line.number});
@@ -270,10 +315,13 @@ private:
 };
 }
 
+// Fachada pública para situações em que o integrador já possui o texto fonte.
 std::string MacroProcessor::process(const std::string& source) const {
     return Expansion().run(source);
 }
 
+// Além de expandir, publica o resultado no arquivo intermediário. A escrita
+// temporária seguida de rename evita deixar MASMAPRG.ASM parcialmente gravado.
 std::string MacroProcessor::process_to_file(const std::string& source, const std::filesystem::path& output) const {
     const std::string expanded=process(source);
     // Escreve primeiro em arquivo temporário para não deixar uma saída parcial
@@ -296,6 +344,8 @@ std::string MacroProcessor::process_to_file(const std::string& source, const std
     return expanded;
 }
 
+// Versão usada pelo modo de linha de comando: lê o arquivo informado pelo
+// usuário e reutiliza exatamente o mesmo fluxo de expansão e gravação.
 std::string MacroProcessor::process_file(const std::filesystem::path& input, const std::filesystem::path& output) const {
     std::ifstream source(input,std::ios::binary);
     if (!source) throw std::runtime_error("Não foi possível abrir o fonte: " + input.string());
