@@ -1,5 +1,6 @@
 #include "sicxe.hpp"
 #include "assembler.hpp"
+#include "macro_processor.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -100,9 +101,10 @@ std::string state(const SicXe& machine, uint32_t address, uint32_t count) {
     return out.str() + "]}";
 }
 
-std::string assembly_json(const AssemblyResult& result) {
+std::string assembly_json(const AssemblyResult& result, const std::string& macro_source) {
     std::ostringstream out;
-    out << "{\"object\":" << quote(result.object) << ",\"listing\":" << quote(result.listing) << ",\"symbols\":{";
+    out << "{\"object\":" << quote(result.object) << ",\"listing\":" << quote(result.listing)
+        << ",\"macroSource\":" << quote(macro_source) << ",\"macroFile\":\"MASMAPRG.ASM\",\"symbols\":{";
     bool first=true;
     for (const auto& symbol : result.symbols) {
         if (!first) out << ',';
@@ -208,10 +210,12 @@ void handle(int fd, SicXe& machine) {
             machine.load(body,number(param("address")));
             send_response(fd,200,"application/json; charset=utf-8",state(machine,memory_view(machine),128));
         } else if (method=="POST" && path=="/api/assemble") {
-            // O montador é independente da máquina: erros não alteram o
-            // programa carregado. O objeto retornado pode então ser carregado.
-            const AssemblyResult result=Assembler().assemble(body);
-            send_response(fd,200,"application/json; charset=utf-8",assembly_json(result));
+            // O módulo principal integrador sempre executa o processador de
+            // macros antes das duas passagens do montador. O fonte intermediário
+            // também é gravado com o nome exigido pelo trabalho.
+            const std::string expanded=MacroProcessor().process_to_file(body,"MASMAPRG.ASM");
+            const AssemblyResult result=Assembler().assemble(expanded);
+            send_response(fd,200,"application/json; charset=utf-8",assembly_json(result,expanded));
         } else if (method=="POST" && path=="/api/step") {
             // Executa uma tentativa de instrução e devolve o estado resultante.
             machine.step();
@@ -241,6 +245,16 @@ void handle(int fd, SicXe& machine) {
 
 int main(int argc, char** argv) {
     try {
+        // Modo por arquivo: o integrador recebe o caminho informado, gera
+        // MASMAPRG.ASM e valida o resultado chamando o montador em seguida.
+        if (argc>1 && std::string(argv[1])=="--assemble") {
+            if (argc!=3) throw std::runtime_error("Uso: sicxe_sim --assemble arquivo.asm");
+            const std::string expanded=MacroProcessor().process_file(argv[2],"MASMAPRG.ASM");
+            const AssemblyResult result=Assembler().assemble(expanded);
+            std::cout << "MASMAPRG.ASM gerado; " << result.symbols.size()
+                << " símbolo(s), " << result.object.size() << " bytes de registros objeto.\n";
+            return 0;
+        }
         // Por padrão usa 8080. O socket aceita conexões apenas no loopback,
         // pois há uma única máquina compartilhada por todas as requisições.
         const uint32_t port = argc>1?number(argv[1]):8080;

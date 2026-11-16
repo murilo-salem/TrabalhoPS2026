@@ -4,6 +4,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -53,11 +54,22 @@ try:
     # Verifica a interface e um fluxo real: carregar, pausar, continuar e reiniciar.
     for path in ["/", "/app.js", "/style.css"]:
         check(request(path, raw=True), f"Interface vazia: {path}")
-    source = "SOMA START 0\n LDA #5\n ADD #7\n STA RESULT\n RSUB\nRESULT RESW 1\n END SOMA\n"
+    source = ("SOMAR MACRO &DEST,&VAL\n LDA &DEST\n ADD #&VAL\n STA &DEST\n MEND\n"
+              "SOMA START 0\n LDA #5\n STA RESULT\n SOMAR RESULT,7\n RSUB\nRESULT RESW 1\n END SOMA\n")
     assembled = request("/api/assemble", source)
-    check(assembled["object"].startswith("H^SOMA^000000^00000F"), "montagem HTTP")
-    check(assembled["symbols"]["RESULT"] == 12 and "STA RESULT" in assembled["listing"], "SYMTAB e listagem HTTP")
+    check(assembled["object"].startswith("H^SOMA^000000^000015"), "macro-montagem HTTP")
+    check(assembled["macroFile"] == "MASMAPRG.ASM" and "MACRO" not in assembled["macroSource"], "fonte intermediário HTTP")
+    check(assembled["symbols"]["RESULT"] == 18 and "STA RESULT" in assembled["listing"], "SYMTAB e listagem HTTP")
     request("/api/assemble", "P START 0\nX WORD 1\nX WORD 2\n END P\n", expected=400)
+
+    # O módulo principal também aceita um arquivo e gera MASMAPRG.ASM antes de montar.
+    with tempfile.TemporaryDirectory() as directory:
+        input_file = Path(directory) / "entrada.asm"
+        input_file.write_text("P START 0\n RSUB\n END P\n")
+        completed = subprocess.run([sys.argv[1], "--assemble", str(input_file)], cwd=directory,
+                                   text=True, capture_output=True, timeout=3)
+        check(completed.returncode == 0, completed.stderr)
+        check((Path(directory) / "MASMAPRG.ASM").read_text() == input_file.read_text(), "MASMAPRG.ASM pela CLI")
     program = "H^SOMA^000000^00000F\nT^000000^0F^0100051900070F20034F0000000000\nE^000000\n"
     request("/api/load", program)
     check(request("/api/step", "")["registers"][0] == 5, "passo LDA")

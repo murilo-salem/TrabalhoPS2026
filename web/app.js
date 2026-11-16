@@ -90,13 +90,24 @@ $('file').addEventListener('change', async event => {
   $('object').value = await file.text();
   $('fileName').textContent = file.name;
 });
-const sourceExample = `SOMA START 0
+const sourceExample = `SOMAR MACRO &DEST,&VALOR
+      LDA &DEST
+      ADD #&VALOR
+      STA &DEST
+      MEND
+SOMA START 0
       LDA #5
-      ADD #7
       STA RESULT
+      SOMAR RESULT,7
       RSUB
 RESULT RESW 1
       END SOMA`;
+$('sourceFile').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  $('source').value = await file.text();
+  $('sourceFileName').textContent = file.name;
+});
 $('sourceExample').addEventListener('click', () => {
   $('source').value = sourceExample;
   showNotice('Exemplo fonte inserido. Clique em Montar programa.');
@@ -105,10 +116,11 @@ $('assemble').addEventListener('click', async () => {
   try {
     const result = await request('/api/assemble', 'POST', $('source').value);
     $('object').value = result.object;
+    $('macroSource').value = result.macroSource;
     $('listing').value = result.listing;
     const count = Object.keys(result.symbols).length;
     $('fileName').textContent = `Gerado pelo montador · ${count} símbolo${count === 1 ? '' : 's'}`;
-    showNotice('Montagem concluída em duas passagens. O programa objeto está pronto para carregar.');
+    showNotice(`${result.macroFile} gerado; macros processadas e montagem concluída.`);
   } catch (error) { showNotice(error.message, true); }
 });
 $('example').addEventListener('click', () => {

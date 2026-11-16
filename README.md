@@ -1,6 +1,6 @@
 # Simulador SIC/XE
 
-Simulador e montador SIC/XE em C++17 com interface visual local no navegador, adaptado às instruções em preto do `PRIMEIRO_TRABALHO_SIC_XE.pdf`. C++ foi mantido conforme orientação do responsável pelo projeto. O montador de duas passagens, o executor e a interface operam integrados: montagem de fonte, carga de programas objeto, execução por instrução, execução limitada, ponto de parada, reinício e inspeção de registradores e memória.
+Simulador e macro-montador SIC/XE em C++17 com interface visual local no navegador, adaptado às instruções em preto do `PRIMEIRO_TRABALHO_SIC_XE.pdf`. C++ foi mantido conforme orientação do responsável pelo projeto. O processador de macros de uma passagem, o montador de duas passagens, o executor e a interface operam integrados: processamento de macros, montagem de fonte, carga de programas objeto, execução por instrução, execução limitada, ponto de parada, reinício e inspeção de registradores e memória.
 
 ## Compilar e executar
 
@@ -21,7 +21,21 @@ ctest --test-dir build/local --output-on-failure
 ./build/local/sicxe_sim 8080
 ```
 
-A porta é opcional; o servidor escuta apenas em `127.0.0.1`. Clique em **Inserir exemplo fonte**, **Montar programa** e **Carregar programa** para percorrer o fluxo completo. Também é possível inserir diretamente um objeto. O arquivo [examples/soma.obj](examples/soma.obj) contém o mesmo exemplo; após a execução, `A` e a palavra no endereço `0x0000C` valem 12.
+A porta é opcional; o servidor escuta apenas em `127.0.0.1`. Escolha um arquivo fonte ou clique em **Inserir exemplo fonte**, **Montar programa** e **Carregar programa** para percorrer o fluxo completo. Também é possível inserir diretamente um objeto. O arquivo [examples/soma.obj](examples/soma.obj) contém o mesmo exemplo; após a execução, `A` e a palavra no endereço `0x0000C` valem 12.
+
+## Processador de macros
+
+O módulo principal executa o processador de macros antes do montador. Em uma única passagem, as definições são colocadas na tabela de macros quando encontradas e cada chamada é expandida imediatamente. São aceitos parâmetros posicionais, valores padrão e argumentos nomeados, como em `INCR MACRO &DEST,&VALOR=1`.
+
+Definições podem aparecer dentro de corpos de outras macros. Nesse caso, a macro interna é definida quando a externa é expandida. Chamadas dentro de macros também são expandidas recursivamente; ciclos de chamadas são rejeitados com um diagnóstico de recursão. As diretivas `MACRO` e `MEND` não permanecem no fonte expandido.
+
+Pela interface, o botão **Montar programa** gera `MASMAPRG.ASM` no diretório de execução e mostra seu conteúdo antes da listagem. Pela linha de comando, informe diretamente um arquivo:
+
+```sh
+./build/local/sicxe_sim --assemble examples/macros.asm
+```
+
+O comando gera `MASMAPRG.ASM` no diretório atual e o envia ao montador para validação. O arquivo [examples/macros.asm](examples/macros.asm) demonstra chamadas aninhadas.
 
 ## Montador de duas passagens
 
@@ -37,6 +51,7 @@ Para gerar um pacote Linux com executável, interface, exemplos e documentação
 
 ## Exemplos
 
+- [Macros](examples/macros.asm): parâmetros padrão e uma macro que chama outra macro.
 - [Soma](examples/soma.obj): resultado 12 em A e na palavra em `0xC`; quatro instruções.
 - [Laço](examples/laco.obj): soma de 1 a 5; resultado 15 em A e na palavra em `0x14`, X=5. Use breakpoint em `0x7` para examinar o laço.
 - [Sub-rotina](examples/subrotina.obj): preserva L em S, chama e retorna; resultado 12 em A e na palavra em `0x19`.

@@ -24,10 +24,13 @@
       <div class="main-column">
         <!-- O montador produz o programa objeto consumido pelo painel seguinte. -->
         <section class="panel assembler">
-          <div class="panel-heading"><div><p class="eyebrow">01 / MONTAGEM</p><h2>Programa fonte</h2></div><span class="tag">DUAS PASSAGENS</span></div>
+          <div class="panel-heading"><div><p class="eyebrow">01 / MACRO-MONTAGEM</p><h2>Programa fonte</h2></div><span class="tag">MACROS + 2 PASSAGENS</span></div>
+          <div class="field-row"><label class="file-button">Escolher fonte <input id="sourceFile" type="file" accept=".asm,.sic,.txt,.*"></label><span id="sourceFileName" class="muted">ou escreva o conteúdo abaixo</span></div>
           <label for="source" class="label">Assembly SIC/XE</label>
-          <textarea id="source" spellcheck="false" placeholder="PROG START 0&#10;      LDA #5&#10;      RSUB&#10;      END PROG"></textarea>
+          <textarea id="source" spellcheck="false" placeholder="INCR MACRO &amp;DEST&#10;      ADD #1&#10;      STA &amp;DEST&#10;      MEND&#10;PROG START 0&#10;      INCR VALUE&#10;      END PROG"></textarea>
           <div class="field-row bottom"><button id="sourceExample" class="text-button">Inserir exemplo fonte →</button><button id="assemble" class="primary">Montar programa</button></div>
+          <label for="macroSource" class="label">Fonte após macros · MASMAPRG.ASM</label>
+          <textarea id="macroSource" class="listing" readonly placeholder="O fonte expandido aparecerá aqui."></textarea>
           <label for="listing" class="label">Listagem e endereços</label>
           <textarea id="listing" class="listing" readonly placeholder="A listagem da passagem 2 aparecerá aqui."></textarea>
         </section>
@@ -59,7 +62,7 @@
         <!-- Registradores e ajuda refletem o recorte de instruções do trabalho. -->
         <section class="panel registers"><div class="panel-heading"><div><p class="eyebrow">ESTADO</p><h2>Registradores</h2></div><span class="tag">HEX / DEC</span></div><div id="registers" class="register-grid"></div></section>
         <section class="panel help"><p class="eyebrow">PRIMEIRO TRABALHO</p><h2>Conjunto de instruções</h2><p>Esta versão executa as instruções em preto na tabela do enunciado. Instruções em vermelho, incluindo ponto flutuante e entrada/saída, encerram a execução com uma mensagem explicativa.</p><p>O registrador F de 48 bits é exibido conforme a tabela de registradores; permanece zerado nesta etapa.</p></section>
-        <section class="panel help"><p class="eyebrow">REFERÊNCIA RÁPIDA</p><h2>Como usar</h2><ol><li>Escreva o fonte e monte-o, ou abra um arquivo objeto.</li><li>Confira a listagem e carregue o objeto gerado.</li><li>Avance uma instrução ou execute até o limite ou ponto de parada.</li><li>Veja os efeitos nos registradores e na memória.</li></ol></section>
+        <section class="panel help"><p class="eyebrow">REFERÊNCIA RÁPIDA</p><h2>Como usar</h2><ol><li>Escolha ou escreva um fonte, que pode conter macros.</li><li>Monte e confira <code>MASMAPRG.ASM</code>, a listagem e o objeto.</li><li>Carregue o objeto e avance ou execute o programa.</li><li>Veja os efeitos nos registradores e na memória.</li></ol></section>
       </aside>
     </div>
   </main>

@@ -18,7 +18,7 @@ O PDF contém ambiguidades: chama a unidade de endereçamento de “palavra”, 
 
 ## Estruturas de dados e módulos
 
-`SicXe` (`src/sicxe.hpp` e `src/sicxe.cpp`) encapsula o estado e não depende da interface. `Assembler` (`src/assembler.hpp` e `src/assembler.cpp`) implementa o montador de duas passagens e também não depende de HTTP:
+`SicXe` (`src/sicxe.hpp` e `src/sicxe.cpp`) encapsula o estado e não depende da interface. `Assembler` (`src/assembler.hpp` e `src/assembler.cpp`) implementa o montador de duas passagens. `MacroProcessor` (`src/macro_processor.hpp` e `src/macro_processor.cpp`) antecede o montador e expande macros em uma passagem. Os três módulos são independentes de HTTP:
 
 | Estrutura | Função |
 |---|---|
@@ -31,6 +31,9 @@ O PDF contém ambiguidades: chama a unidade de endereçamento de “palavra”, 
 | `Line` | Linha fonte normalizada, com número, rótulo, operação, operando, endereço e tamanho |
 | `map<string,uint32_t> symbols` | `SYMTAB` construída na primeira passagem, com nomes normalizados em maiúsculas |
 | `AssemblyResult` | Programa objeto, listagem e tabela de símbolos publicados após montagem válida |
+| `Macro` | Nome, parâmetros formais com valores padrão e linhas do corpo da macro |
+| `map<string,Macro> macros_` | Tabela de macros disponíveis até o ponto atual da passagem |
+| `Arguments` | Associação entre parâmetros formais e argumentos de uma chamada |
 
 O servidor em `src/main.cpp` valida parâmetros e serializa JSON. A interface liga os controles às rotas e usa o estado retornado pelo executor. Destaca alterações dos registradores e o byte apontado pelo PC. Com PC fora da memória, a inspeção permanece na última linha válida para manter o diagnóstico visível.
 
@@ -48,6 +51,16 @@ O servidor em `src/main.cpp` valida parâmetros e serializa JSON. A interface li
 | `state` no servidor | Produz JSON com metadados, registradores e janela de memória |
 | `render` / `renderMemory` na interface | Atualizam os painéis e a tabela de memória |
 | `Assembler::assemble(source)` | Executa as duas passagens e devolve objeto, listagem e símbolos |
+| `MacroProcessor::process(source)` | Expande definições e chamadas em memória, em uma passagem |
+| `MacroProcessor::process_file(input,output)` | Lê o fonte e grava atomicamente `MASMAPRG.ASM` |
+
+## Processamento de macros
+
+O integrador em `main.cpp` chama `MacroProcessor` antes de `Assembler`, tanto em `POST /api/assemble` quanto no modo `--assemble arquivo.asm`. O fonte expandido é gravado como `MASMAPRG.ASM`; somente depois sua sintaxe e seus símbolos são processados pelas duas passagens do montador.
+
+A passagem mantém uma tabela de macros e percorre o fonte na ordem. `MACRO` inicia a captura de uma definição e um contador de nível encontra o `MEND` correspondente, inclusive quando existem definições aninhadas. Uma chamada consulta a tabela, associa argumentos posicionais ou nomeados aos parâmetros, substitui identificadores iniciados por `&` e processa imediatamente as linhas resultantes.
+
+O mesmo percurso é aplicado aos corpos expandidos. Por isso, uma definição dentro de outra macro torna-se disponível quando a macro externa é chamada, e chamadas dentro de corpos são expandidas sem uma segunda passagem. Uma pilha de expansão detecta chamadas recursivas diretas ou indiretas. Diagnósticos cobrem `MEND` ausente, parâmetros inválidos, argumentos ausentes ou excedentes, conflitos de rótulo e recursão.
 
 ## Montador
 
@@ -87,7 +100,7 @@ O carregador aceita uma seção: H define nome, origem e comprimento; T fornece 
 |---|---|
 | GET `/api/state?address=0&count=128` | Consulta até 512 bytes; endereço padrão segue PC |
 | POST `/api/load?address=0` | Corpo em texto com programa objeto; carrega e reinicializa |
-| POST `/api/assemble` | Corpo com fonte assembly; devolve `object`, `listing` e `symbols` |
+| POST `/api/assemble` | Processa macros, grava `MASMAPRG.ASM` e devolve `macroSource`, `object`, `listing` e `symbols` |
 | POST `/api/step` | Executa uma instrução |
 | POST `/api/run?limit=10000&breakpoint=12` | De 1 a 100.000 tentativas; breakpoint opcional |
 | POST `/api/reset` | Recarrega o programa original |
@@ -96,7 +109,7 @@ Respostas de sucesso contêm `name`, `loaded`, `halted`, `error`, `start`, `leng
 
 ## Verificação e limitações
 
-`sh compilar.sh` recompila e executa CTest. Os testes originais cobrem soma, reinício, relocação, formato estendido, indireto e carga inválida atômica. `sicxe_requirements_tests` cobre representantes das famílias de instruções exigidas, combinações de endereçamento da tabela, deslocamento negativo, compatibilidade SIC, sinais, overflow, bytes, desvios tomados/não tomados, sub-rotina, limites, exclusões, registradores/flags inválidos e divisão por zero. `assembler_tests` verifica as duas passagens, `SYMTAB`, diretivas, formatos 2/3/4, registros de modificação, execução do objeto produzido e diagnósticos. As verificações permanecem ativas em Release; ainda não há um caso isolado para cada uma das 38 instruções.
+`sh compilar.sh` recompila e executa CTest. Os testes originais cobrem soma, reinício, relocação, formato estendido, indireto e carga inválida atômica. `sicxe_requirements_tests` cobre representantes das famílias de instruções exigidas, combinações de endereçamento da tabela, deslocamento negativo, compatibilidade SIC, sinais, overflow, bytes, desvios tomados/não tomados, sub-rotina, limites, exclusões, registradores/flags inválidos e divisão por zero. `assembler_tests` verifica as duas passagens, `SYMTAB`, diretivas, formatos 2/3/4, registros de modificação, execução do objeto produzido e diagnósticos. `macro_processor_tests` cobre parâmetros, definições e chamadas aninhadas, integração com montador/executor, erros e geração de `MASMAPRG.ASM`. As verificações permanecem ativas em Release; ainda não há um caso isolado para cada uma das 38 instruções.
 
 Com Python 3, `sicxe_http_tests` inicia servidor temporário e verifica arquivos da interface, montagem, carga, passo, breakpoint, soma, reinício, parâmetros inválidos, exclusões e PC fora da memória. Não substitui inspeção visual no navegador. Testes não são prova formal de correção. O servidor usa APIs Linux/POSIX.
 
