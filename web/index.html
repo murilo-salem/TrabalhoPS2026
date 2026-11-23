@@ -65,6 +65,11 @@
         <section class="panel help"><p class="eyebrow">REFERÊNCIA RÁPIDA</p><h2>Como usar</h2><ol><li>Escolha ou escreva um fonte, que pode conter macros.</li><li>Monte e confira <code>MASMAPRG.ASM</code>, a listagem e o objeto.</li><li>Carregue o objeto e avance ou execute o programa.</li><li>Veja os efeitos nos registradores e na memória.</li></ol></section>
       </aside>
     </div>
+    <section class="panel" aria-label="Ligador">
+      <div class="panel-heading"><div><p class="eyebrow">LIGAÇÃO</p><h2>Ligador de duas passagens</h2></div><span class="tag">D · R · ESTAB</span></div>
+      <div class="field-row"><label for="linkMode">Modo <select id="linkMode"><option value="absolute">Ligador-relocador</option><option value="relocatable">Somente ligador</option></select></label><button id="link" class="primary">Ligar módulos</button></div>
+      <p class="hint">Use o texto do programa objeto acima. O endereço de carga define a base do modo ligador-relocador.</p>
+    </section>
   </main>
   <script src="app.js"></script>
 </body>

@@ -1,6 +1,7 @@
 #include "sicxe.hpp"
 #include "assembler.hpp"
 #include "macro_processor.hpp"
+#include "linker.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -114,6 +115,11 @@ std::string assembly_json(const AssemblyResult& result, const std::string& macro
     return out.str()+"}}";
 }
 
+std::string link_json(const Linker::Result& result) {
+    return "{\"object\":"+quote(result.object)+",\"entry\":"+std::to_string(result.entry)+
+        ",\"length\":"+std::to_string(result.length)+"}";
+}
+
 // Alinha ao início de uma linha de 16 bytes da tabela. Caso PC ultrapasse
 // o espaço válido, a API ainda devolve a última linha para mostrar o erro.
 
@@ -216,6 +222,14 @@ void handle(int fd, SicXe& machine) {
             const std::string expanded=MacroProcessor().process_to_file(body,"MASMAPRG.ASM");
             const AssemblyResult result=Assembler().assemble(expanded);
             send_response(fd,200,"application/json; charset=utf-8",assembly_json(result,expanded));
+        } else if (method=="POST" && path=="/api/link") {
+            // Liga H/D/R/T/M/E em duas passagens. O modo relocável deixa M
+            // residual para o carregador; o absoluto conclui a relocação.
+            const std::string mode=param("mode");
+            if (!mode.empty() && mode!="absolute" && mode!="relocatable") throw std::runtime_error("Modo de ligação inválido");
+            const Linker::Mode selected=mode=="relocatable"?Linker::Mode::Relocatable:Linker::Mode::Relocating;
+            const Linker::Result result=Linker().link(body,number(param("address")),selected);
+            send_response(fd,200,"application/json; charset=utf-8",link_json(result));
         } else if (method=="POST" && path=="/api/step") {
             // Executa uma tentativa de instrução e devolve o estado resultante.
             machine.step();

@@ -128,6 +128,17 @@ $('example').addEventListener('click', () => {
   $('fileName').textContent = 'Exemplo: 5 + 7 → memória 0x0000C';
   showNotice('Exemplo inserido. Clique em Carregar programa.');
 });
+const linkButton = $('link');
+if (linkButton) linkButton.addEventListener('click', async () => {
+  try {
+    const address = parseAddress($('loadAddress').value);
+    const mode = $('linkMode').value;
+    const result = await request(`/api/link?address=${address}&mode=${mode}`, 'POST', $('object').value);
+    $('object').value = result.object;
+    $('fileName').textContent = `Ligado em duas passagens · ${result.length} bytes`;
+    showNotice(mode === 'absolute' ? 'Ligação e relocação concluídas.' : 'Ligação concluída; relocação final ficará para a carga.');
+  } catch (error) { showNotice(error.message, true); }
+});
 $('load').addEventListener('click', () => {
   try { action(`/api/load?address=${parseAddress($('loadAddress').value)}`, $('object').value); }
   catch (error) { showNotice(error.message, true); }
