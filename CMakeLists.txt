@@ -39,6 +39,7 @@ add_test(NAME macro_processor_tests COMMAND macro_processor_tests)
 
 add_executable(linker_tests tests/test_linker.cpp)
 target_link_libraries(linker_tests PRIVATE sicxe)
+target_compile_options(linker_tests PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME linker_tests COMMAND linker_tests)
 
 # A suíte HTTP é opcional quando Python não está instalado; os testes do núcleo

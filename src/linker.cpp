@@ -36,6 +36,24 @@ std::vector<std::string> fields(const std::string& line) {
     while (std::getline(s,f,'^')) result.push_back(trim(f));
     return result;
 }
+// Além do formato delimitado, aceita os registros de campos fixos do SIC/XE.
+std::vector<std::string> fixed_fields(const std::string& line, char type) {
+    const std::string rest=line.substr(1);
+    auto part=[&](size_t at,size_t count) { return at<rest.size()?trim(rest.substr(at,count)):std::string(); };
+    if (type=='H') return {part(0,6),part(6,6),part(12,6)};
+    if (type=='T' || type=='M') return {part(0,6),part(6,2),part(8,std::string::npos)};
+    if (type=='E') return {part(0,6)};
+    std::vector<std::string> result;
+    if (type=='D' || type=='R') {
+        const size_t size=type=='D'?12:6;
+        for(size_t at=0;at<rest.size();at+=size) {
+            result.push_back(part(at,6));
+            if(type=='D') result.push_back(part(at+6,6));
+        }
+        return result;
+    }
+    throw std::runtime_error("Tipo de registro fixo não suportado");
+}
 void require(bool ok,const std::string& message) { if (!ok) throw std::runtime_error(message); }
 }
 
@@ -48,8 +66,8 @@ std::string Linker::link(const std::string& object,bool absolute,uint32_t addres
     std::istringstream in(object); std::string line; bool open=false; uint32_t total=0;
     while (std::getline(in,line)) {
         line=trim(line); if (line.empty() || line[0]=='.') continue;
-        require((line.size()>=2 && line[1]=='^') || upper(line)=="E","Ligador exige registros separados por ^");
-        char type=char(std::toupper(static_cast<unsigned char>(line[0]))); auto f=line.size()==1?std::vector<std::string>{}:fields(line);
+        char type=char(std::toupper(static_cast<unsigned char>(line[0])));
+        auto f=line.size()==1?std::vector<std::string>{}:(line[1]=='^'?fields(line):fixed_fields(line,type));
         if (type=='H') {
             require(!open && f.size()==3,"Registro H inválido, objeto absoluto ou seção anterior sem E");
             const auto name=upper(f[0]); const uint32_t origin=num(f[1]), length=num(f[2]);
@@ -170,4 +188,18 @@ std::string Linker::link(const std::string& object,bool absolute,uint32_t addres
         else out<<"M^"<<hx(m.at,6)<<'^'<<hx(m.bits/4,2)<<(m.sign>0?'+':'-')<<name<<'\n';
     }
     out<<"E^"<<hx(base+entry,6)<<'\n'; return out.str();
+}
+
+Linker::Result Linker::link(const std::string& object,uint32_t address,Mode mode) const {
+    Result result;
+    result.object=link(object,mode==Mode::Relocating,address);
+    std::istringstream input(result.object);
+    std::string line;
+    while (std::getline(input,line)) {
+        if (line.empty()) continue;
+        const auto f=fields(line);
+        if (line[0]=='H') result.length=num(f.at(2));
+        else if (line[0]=='E') result.entry=num(f.at(0));
+    }
+    return result;
 }

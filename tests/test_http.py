@@ -86,6 +86,10 @@ try:
         if mode == "absoluto":
             request("/api/load?address=8192", linked, expected=400)
             check(request("/api/state")["registers"][0] == 42, "carga absoluta inválida é atômica")
+    compat = request("/api/link?mode=absolute&address=4096", modules)
+    check(compat["entry"] == 4096 and compat["length"] == 10, "API de ligação com metadados")
+    compat = request("/api/link?mode=relocatable", modules)
+    check(compat["entry"] == 0 and "M^" in compat["object"], "API de ligação relocatable")
     request("/api/link?mode=invalido", modules, expected=400)
     request("/api/link?mode=absoluto", modules, expected=400)
     request("/api/link?mode=relocavel", "H^BAD^000000^000003\nR^X\nE\n", expected=400)

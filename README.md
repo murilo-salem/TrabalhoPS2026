@@ -41,7 +41,7 @@ O comando gera `MASMAPRG.ASM` no diretório atual e o envia ao montador para val
 
 ## Ligador de duas passagens
 
-O ligador recebe um ou mais arquivos objeto, constrói a tabela de símbolos externos na primeira passagem e resolve referências na segunda. Os registros devem usar `^` como separador: `H`, `D` (pares nome/endereço), `R` (nomes), `T`, `M`, `B` e `E`. Cada seção termina com `E`. Os registros de modificação usam largura em meios-bytes e símbolos como `M^000001^05+ALVO`.
+O ligador recebe um ou mais arquivos objeto, constrói a tabela de símbolos externos na primeira passagem e resolve referências na segunda. Aceita registros `H`, `D` (pares nome/endereço), `R` (nomes), `T`, `M` e `E`, em campos fixos ou separados por `^`; `B` usa separadores. Cada seção termina com `E`. Os registros de modificação usam largura em meios-bytes e símbolos como `M^000001^05+ALVO`.
 
 ```sh
 ./build/local/sicxe_sim --link relocavel modulo1.obj modulo2.obj > ligado.obj

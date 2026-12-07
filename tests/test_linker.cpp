@@ -54,6 +54,19 @@ int main() {
     const auto absolute_link=l.link(main_section.object+data_section.object,true,0x2000);
     machine.load(absolute_link,0x2000); machine.run(5);
     check(machine.error().empty() && machine.reg(SicXe::A)==42,"referência externa absoluta");
+    // Mantém também o contrato da API integrada da outra versão: metadados,
+    // modos explícitos e registros com campos fixos.
+    const auto api_absolute=l.link(input,0x1000,Linker::Mode::Relocating);
+    check(api_absolute.length==10 && api_absolute.entry==0x1000,"metadados da ligação absoluta");
+    const auto api_reloc=l.link(input,0,Linker::Mode::Relocatable);
+    check(api_reloc.length==10 && api_reloc.entry==0,"metadados da ligação relocável");
+    const auto fixed=l.link("HFIXED 000000000003\nT000000034F0000\nE000000\n");
+    machine.load(fixed); machine.run(2);
+    check(machine.halted() && machine.error().empty(),"registros de campos fixos");
+    const auto fixed_external=l.link("HMAIN  000000000007\nRVALUE \nT00000007031000004F0000\nM00000105+VALUE\nE000000\n"
+                                     "HDATA  000000000003\nDVALUE 000000\nT0000000300002A\nE\n");
+    machine.load(fixed_external,0x1000); machine.run(4);
+    check(machine.halted() && machine.error().empty() && machine.reg(SicXe::A)==42,"referências externas em campos fixos");
     bool failed=false; try { l.link("H^A^000000^000003\nR^X\nE\n"); } catch(const std::exception&) {failed=true;}
     check(failed,"símbolo indefinido");
     std::cout<<"Ligador: ligação e relocação verificadas.\n";

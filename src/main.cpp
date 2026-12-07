@@ -117,6 +117,11 @@ std::string assembly_json(const AssemblyResult& result, const std::string& macro
     return out.str()+"}}";
 }
 
+std::string link_json(const Linker::Result& result) {
+    return "{\"object\":"+quote(result.object)+",\"entry\":"+std::to_string(result.entry)+
+        ",\"length\":"+std::to_string(result.length)+"}";
+}
+
 // Alinha ao início de uma linha de 16 bytes da tabela. Caso PC ultrapasse
 // o espaço válido, a API ainda devolve a última linha para mostrar o erro.
 
@@ -223,11 +228,11 @@ void handle(int fd, SicXe& machine) {
             // Corpo: seções objeto concatenadas. O resultado só é devolvido ao
             // navegador; a máquina não muda até uma chamada explícita a load.
             const std::string mode=param("mode");
-            if (mode!="relocavel" && mode!="absoluto") throw std::runtime_error("Modo de ligação inválido");
+            if (!mode.empty() && mode!="relocavel" && mode!="absoluto" && mode!="relocatable" && mode!="absolute") throw std::runtime_error("Modo de ligação inválido");
             if (mode=="absoluto" && param("address").empty()) throw std::runtime_error("Informe o endereço de ligação absoluto");
-            const uint32_t address=mode=="absoluto" ? number(param("address")) : 0;
-            const std::string result=Linker().link(body,mode=="absoluto",address);
-            send_response(fd,200,"application/json; charset=utf-8","{\"object\":"+quote(result)+"}");
+            const bool absolute=mode!="relocavel" && mode!="relocatable";
+            const Linker::Result result=Linker().link(body,number(param("address")),absolute?Linker::Mode::Relocating:Linker::Mode::Relocatable);
+            send_response(fd,200,"application/json; charset=utf-8",link_json(result));
         } else if (method=="POST" && path=="/api/step") {
             // Executa uma tentativa de instrução e devolve o estado resultante.
             machine.step();
