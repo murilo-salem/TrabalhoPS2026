@@ -45,7 +45,7 @@ bool assembly_word(std::string value) {
         "ADD","ADDR","AND","CLEAR","COMP","COMPR","DIV","DIVR","J","JEQ","JGT","JLT","JSUB",
         "LDA","LDB","LDCH","LDL","LDS","LDT","LDX","MUL","MULR","OR","RMO","RSUB","SHIFTL",
         "SHIFTR","STA","STB","STCH","STL","STS","STT","STX","SUB","SUBR","TIX","TIXR",
-        "START","END","BYTE","WORD","RESB","RESW","BASE","NOBASE","MACRO","MEND"
+        "START","END","BYTE","WORD","RESB","RESW","BASE","NOBASE","EXTDEF","EXTREF","MACRO","MEND"
     };
     return words.count(value)>0;
 }
@@ -92,18 +92,21 @@ ParsedLine parse_line(const std::string& text, const std::map<std::string,Macro>
     std::istringstream stream(clean);
     std::string first,second;
     stream>>first;
+    stream>>second;
     const bool indented=!text.empty() && std::isspace(static_cast<unsigned char>(text[0]));
     std::string normalized=upper(first);
     if (!normalized.empty() && normalized[0]=='+') normalized.erase(normalized.begin());
     const bool first_is_operation=assembly_word(first) || macros.count(normalized)>0;
 
     size_t operation_position=0;
-    if (indented || first_is_operation) {
+    // Um cabeçalho NOME MACRO continua sendo definição mesmo quando NOME já
+    // está na tabela por causa de uma chamada anterior da macro externa.
+    if ((indented || first_is_operation) && upper(second)!="MACRO") {
         result.operation=upper(first);
         operation_position=clean.find(first);
     } else {
         result.label=upper(first);
-        if (!(stream>>second)) throw std::runtime_error("operação ausente após " + first);
+        if (second.empty()) throw std::runtime_error("operação ausente após " + first);
         result.operation=upper(second);
         operation_position=clean.find(second,clean.find(first)+first.size());
     }
@@ -294,8 +297,23 @@ private:
             // Primeiro substitui os parâmetros no corpo; depois processa as
             // linhas geradas para encontrar macros internas ou novas chamadas.
             std::vector<SourceLine> expanded;
-            for (const SourceLine& body_line : found->second.body)
-                expanded.push_back({substitute(body_line.text,arguments),body_line.number});
+            // Parâmetros declarados por uma definição interna sombreiam os da
+            // externa. A pilha acompanha o escopo até o MEND correspondente;
+            // os demais parâmetros externos continuam visíveis no corpo interno.
+            std::vector<std::set<std::string>> scopes;
+            for (const SourceLine& body_line : found->second.body) {
+                ParsedLine body=parse_line(body_line.text,macros_);
+                if (!body.ignored && body.operation=="MACRO") {
+                    Macro inner=macro_header(body,body_line.number);
+                    std::set<std::string> shadowed;
+                    for (const auto& formal:inner.formals) shadowed.insert(formal.name);
+                    scopes.push_back(std::move(shadowed));
+                }
+                Arguments visible=arguments;
+                for (const auto& scope:scopes) for (const auto& name:scope) visible.erase(name);
+                expanded.push_back({substitute(body_line.text,visible),body_line.number});
+                if (!body.ignored && body.operation=="MEND" && !scopes.empty()) scopes.pop_back();
+            }
             std::vector<std::string> generated;
             auto nested_stack=stack; nested_stack.push_back(operation);
             process_lines(expanded,generated,std::move(nested_stack));

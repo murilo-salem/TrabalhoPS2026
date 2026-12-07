@@ -2,6 +2,8 @@
 set -eu
 cd "$(dirname "$0")"
 
+# Publica o executável usado por executar.sh apenas depois que o build e todos
+# os testes disponíveis passam. O fallback em Podman mantém a mesma regra.
 if command -v cmake >/dev/null 2>&1 && command -v c++ >/dev/null 2>&1; then
     cmake -S . -B build/local
     cmake --build build/local -j2

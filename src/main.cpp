@@ -1,6 +1,7 @@
 #include "sicxe.hpp"
 #include "assembler.hpp"
 #include "macro_processor.hpp"
+#include "linker.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -102,6 +103,8 @@ std::string state(const SicXe& machine, uint32_t address, uint32_t count) {
 }
 
 std::string assembly_json(const AssemblyResult& result, const std::string& macro_source) {
+    // O resultado da macro-montagem é independente do programa já carregado.
+    // A interface exibe o fonte intermediário, objeto, listagem e símbolos.
     std::ostringstream out;
     out << "{\"object\":" << quote(result.object) << ",\"listing\":" << quote(result.listing)
         << ",\"macroSource\":" << quote(macro_source) << ",\"macroFile\":\"MASMAPRG.ASM\",\"symbols\":{";
@@ -216,6 +219,15 @@ void handle(int fd, SicXe& machine) {
             const std::string expanded=MacroProcessor().process_to_file(body,"MASMAPRG.ASM");
             const AssemblyResult result=Assembler().assemble(expanded);
             send_response(fd,200,"application/json; charset=utf-8",assembly_json(result,expanded));
+        } else if (method=="POST" && path=="/api/link") {
+            // Corpo: seções objeto concatenadas. O resultado só é devolvido ao
+            // navegador; a máquina não muda até uma chamada explícita a load.
+            const std::string mode=param("mode");
+            if (mode!="relocavel" && mode!="absoluto") throw std::runtime_error("Modo de ligação inválido");
+            if (mode=="absoluto" && param("address").empty()) throw std::runtime_error("Informe o endereço de ligação absoluto");
+            const uint32_t address=mode=="absoluto" ? number(param("address")) : 0;
+            const std::string result=Linker().link(body,mode=="absoluto",address);
+            send_response(fd,200,"application/json; charset=utf-8","{\"object\":"+quote(result)+"}");
         } else if (method=="POST" && path=="/api/step") {
             // Executa uma tentativa de instrução e devolve o estado resultante.
             machine.step();
@@ -245,6 +257,23 @@ void handle(int fd, SicXe& machine) {
 
 int main(int argc, char** argv) {
     try {
+        if (argc>1 && std::string(argv[1])=="--link") {
+            // A saída padrão contém apenas o objeto ligado para permitir
+            // redirecionamento para arquivo; erros seguem para stderr.
+            if (argc<4) throw std::runtime_error("Uso: sicxe_sim --link relocavel|endereco arquivo.obj [arquivo.obj ...]");
+            const std::string mode=argv[2];
+            const bool absolute=mode!="relocavel";
+            const uint32_t address=absolute?number(mode):0;
+            std::string input;
+            for (int i=3;i<argc;++i) {
+                std::ifstream file(argv[i],std::ios::binary);
+                if (!file) throw std::runtime_error(std::string("Não foi possível abrir ")+argv[i]);
+                input.append(std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>());
+                input+='\n';
+            }
+            std::cout<<Linker().link(input,absolute,address);
+            return 0;
+        }
         // Modo por arquivo: o integrador recebe o caminho informado, gera
         // MASMAPRG.ASM e valida o resultado chamando o montador em seguida.
         if (argc>1 && std::string(argv[1])=="--assemble") {

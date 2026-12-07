@@ -62,6 +62,45 @@ try:
     check(assembled["symbols"]["RESULT"] == 18 and "STA RESULT" in assembled["listing"], "SYMTAB e listagem HTTP")
     request("/api/assemble", "P START 0\nX WORD 1\nX WORD 2\n END P\n", expected=400)
 
+    # Mesmo roteiro de macros aninhadas oferecido na interface de demonstração.
+    nested_source = ("INCR MACRO &DEST,&VALOR\n LDA &DEST\n ADD #&VALOR\n STA &DEST\n MEND\n"
+                     "DUPLO MACRO &DEST,&VALOR\n INCR &DEST,&VALOR\n INCR &DEST,&VALOR\n MEND\n"
+                     "PROG START 0\n LDA #1\n STA RESULT\n DUPLO RESULT,3\n RSUB\nRESULT RESW 1\n END PROG\n")
+    nested = request("/api/assemble", nested_source)
+    check(nested["symbols"]["RESULT"] == 0x1B and nested["macroSource"].count("ADD #3") == 2, "roteiro de macros aninhadas")
+    request("/api/load", nested["object"])
+    result = request("/api/run", "")
+    check(result["halted"] and not result["error"] and result["registers"][0] == 7, "resultado do roteiro de macros")
+    check(request("/api/state?address=27&count=3")["memory"] == [0, 0, 7], "resultado RESULT")
+
+    # Exercita os modos do ligador pela mesma API usada pela interface; depois
+    # carrega e executa a saída, verificando que os endereços foram resolvidos.
+    modules = ("H^MAIN^000000^000007\nR^VALUE\nT^000000^07^031000004F0000\nM^000001^05+VALUE\nE^000000\n"
+               "H^DATA^000000^000003\nD^VALUE^000000\nT^000000^03^00002A\nE\n")
+    for mode in ("relocavel", "absoluto"):
+        linked = request(f"/api/link?mode={mode}&address=4096", modules)["object"]
+        check(("M^" in linked) == (mode == "relocavel"), "modo de ligação")
+        request("/api/load?address=4096", linked)
+        state = request("/api/run", "")
+        check(state["halted"] and not state["error"] and state["registers"][0] == 42, "ligação, carga e execução HTTP")
+        if mode == "absoluto":
+            request("/api/load?address=8192", linked, expected=400)
+            check(request("/api/state")["registers"][0] == 42, "carga absoluta inválida é atômica")
+    request("/api/link?mode=invalido", modules, expected=400)
+    request("/api/link?mode=absoluto", modules, expected=400)
+    request("/api/link?mode=relocavel", "H^BAD^000000^000003\nR^X\nE\n", expected=400)
+    # A mesma cadeia também deve funcionar para módulos produzidos pelo montador.
+    module_main = request("/api/assemble", "MAIN START 0\n EXTREF VALUE\n +LDA VALUE\n RSUB\n END MAIN\n")["object"]
+    module_data = request("/api/assemble", "DATA START 0\n EXTDEF VALUE\nVALUE WORD 42\n END DATA\n")["object"]
+    linked = request("/api/link?mode=relocavel", module_main + module_data)["object"]
+    request("/api/load?address=4096", linked)
+    state = request("/api/run", "")
+    check(state["halted"] and not state["error"] and state["registers"][0] == 42, "montagem de módulos externos via HTTP")
+    bit_object = "H^BITS^000000^000002\nT^000000^02^A005\nB^000000^03^0A^+BITS\nE^000000\n"
+    linked_bits = request("/api/link?mode=relocavel", bit_object)["object"]
+    request("/api/load?address=1", linked_bits)
+    check(request("/api/state?address=1&count=2")["memory"] == [0xA0, 0x0D], "carga alinhada em bits HTTP")
+
     # O módulo principal também aceita um arquivo e gera MASMAPRG.ASM antes de montar.
     with tempfile.TemporaryDirectory() as directory:
         input_file = Path(directory) / "entrada.asm"

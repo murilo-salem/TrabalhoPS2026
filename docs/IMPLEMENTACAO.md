@@ -64,7 +64,7 @@ O mesmo percurso é aplicado aos corpos expandidos. Por isso, uma definição de
 
 ## Montador
 
-A passagem 1 interpreta linhas livres, ignora linhas vazias e comentários iniciados por `.`, atribui endereços com `LOCCTR`, detecta símbolos duplicados e calcula o tamanho da seção. Ela reconhece `START`, `END`, `BYTE`, `WORD`, `RESB`, `RESW`, `BASE` e `NOBASE`, as 38 instruções executáveis e o prefixo `+` para formato 4.
+A passagem 1 interpreta linhas livres, ignora linhas vazias e comentários iniciados por `.`, atribui endereços com `LOCCTR`, detecta símbolos duplicados e calcula o tamanho da seção. Ela reconhece `START`, `END`, `BYTE`, `WORD`, `RESB`, `RESW`, `BASE`, `NOBASE`, `EXTDEF` e `EXTREF`, as 38 instruções executáveis e o prefixo `+` para formato 4. `EXTREF` em uma instrução exige formato 4; em `WORD`, reserva uma palavra a ser ajustada pelo ligador. Constantes imediatas negativas são rejeitadas, pois a codificação atual não as distingue de valores positivos altos.
 
 A passagem 2 codifica registradores e flags `nixbpe`. Referências simbólicas de formato 3 tentam primeiro deslocamento relativo ao PC, no intervalo -2048 a 2047, e depois deslocamento sem sinal relativo à base, de 0 a 4095. Formato 4 aceita 20 bits e produz um registro `M` de cinco meios-bytes quando o campo contém símbolo relocável. Textos contíguos são agrupados em registros `T` de até 30 bytes e reservas encerram o registro atual. `END` escolhe o ponto de entrada.
 
@@ -94,13 +94,14 @@ As 21 instruções vermelhas são reconhecidas apenas para diagnóstico, sem exe
 
 ## Carga e interface HTTP
 
-O carregador aceita uma seção: H define nome, origem e comprimento; T fornece até 30 bytes por registro; M modifica até seis dígitos hexadecimais; E define a entrada. Campos T podem estar juntos ou separados por `^`; registros fixos também são aceitos. A memória não preenchida permanece zero. Relocação aplica `endereço de carga - origem`; M com cinco dígitos preserva o nibble superior. Símbolos externos e múltiplas seções não são resolvidos. Registros inválidos não substituem o programa carregado.
+O ligador resolve símbolos externos e reúne seções em um objeto antes da carga. O carregador aceita uma seção: H define nome, origem e comprimento; T fornece até 30 bytes; M modifica até seis dígitos hexadecimais; B modifica um campo de 1 a 24 bits com deslocamento de 0 a 7; E define a entrada. Campos T podem estar juntos ou separados por `^`; registros fixos H/T/M/E também são aceitos. Registros B usam separadores. A relocação aplica `endereço de carga - origem`; bits fora do campo são preservados. A carga rejeita T sobrepostos, modificações de bytes não definidos e objetos marcados como absolutos (`H^...^A`) em endereço diferente da origem. Registros inválidos não substituem o programa carregado.
 
 | Método e rota | Entrada / efeito |
 |---|---|
 | GET `/api/state?address=0&count=128` | Consulta até 512 bytes; endereço padrão segue PC |
 | POST `/api/load?address=0` | Corpo em texto com programa objeto; carrega e reinicializa |
 | POST `/api/assemble` | Processa macros, grava `MASMAPRG.ASM` e devolve `macroSource`, `object`, `listing` e `symbols` |
+| POST `/api/link?mode=relocavel` ou `?mode=absoluto&address=4096` | Liga seções objeto; devolve o objeto em `object` |
 | POST `/api/step` | Executa uma instrução |
 | POST `/api/run?limit=10000&breakpoint=12` | De 1 a 100.000 tentativas; breakpoint opcional |
 | POST `/api/reset` | Recarrega o programa original |

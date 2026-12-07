@@ -20,7 +20,7 @@ public:
     enum Register { A=0, X=1, L=2, B=3, S=4, T=5, F=6, PC=8, SW=9 };
 
     SicXe();
-    // Recebe texto com registros objeto H/T/M/E e um endereço de carga opcional.
+    // Recebe H/T/M/E e B (modificação alinhada por bits) e endereço de carga.
     // Valida e reloca em memória temporária; erro deixa o programa anterior intacto.
     void load(const std::string& object, uint32_t address = 0);
     // Recarrega o texto original no último endereço escolhido. Isso reinicia

@@ -39,7 +39,7 @@ const std::map<std::string, Op>& operations() {
 }
 
 const std::set<std::string>& directives() {
-    static const std::set<std::string> values = {"START","END","BYTE","WORD","RESB","RESW","BASE","NOBASE"};
+    static const std::set<std::string> values = {"START","END","BYTE","WORD","RESB","RESW","BASE","NOBASE","EXTDEF","EXTREF"};
     return values;
 }
 
@@ -211,6 +211,9 @@ AssemblyResult Assembler::assemble(const std::string& source) const {
 
     // PASSAGEM 1: atribui endereços, valida tamanhos e cria a tabela de símbolos.
     std::map<std::string,uint32_t> symbols;
+    // EXTDEF publica símbolos locais; EXTREF declara nomes resolvidos somente
+    // pelo ligador. São conjuntos separados da tabela de rótulos locais.
+    std::set<std::string> extdefs, extrefs;
     uint32_t start=0, location=0;
     std::string program_name="NONAME";
     bool began=false, ended=false;
@@ -245,6 +248,7 @@ AssemblyResult Assembler::assemble(const std::string& source) const {
         // avançam pela quantidade de bytes que ocupam ou reservam.
         if (op!=operations().end()) {
             if (extended && op->second.format!=3) fail(line.number,"formato 4 inválido para " + mnemonic);
+            if (extended && mnemonic=="RSUB") fail(line.number,"+RSUB não é suportado");
             line.size=extended?4:op->second.format;
         } else if (line.operation=="WORD") line.size=3;
         else if (line.operation=="BYTE") line.size=uint32_t(byte_value(line.operand,line.number).size());
@@ -253,6 +257,18 @@ AssemblyResult Assembler::assemble(const std::string& source) const {
             const uint32_t count=number(line.operand,10,line.number);
             if (count>std::numeric_limits<uint32_t>::max()/3) fail(line.number,"RESW grande demais");
             line.size=count*3;
+        } else if (line.operation=="EXTDEF" || line.operation=="EXTREF") {
+            const auto names=operands(line.operand);
+            if (names.empty()) fail(line.number,"lista de símbolos externos vazia");
+            auto& target=line.operation=="EXTDEF"?extdefs:extrefs;
+            for (auto name:names) {
+                name=upper(name);
+                if (name.empty() || name.size()>6 || !std::isalpha(static_cast<unsigned char>(name[0])) ||
+                    !std::all_of(name.begin(),name.end(),[](unsigned char c){return std::isalnum(c)||c=='_';}))
+                    fail(line.number,"símbolo externo inválido: " + name);
+                if (!target.insert(name).second) fail(line.number,"símbolo externo duplicado: " + name);
+            }
+            line.size=0;
         } else if (line.operation=="BASE" || line.operation=="NOBASE") line.size=0;
         else if (line.operation=="END") { line.size=0; ended=true; }
         else fail(line.number,"operação desconhecida: " + line.operation);
@@ -263,10 +279,15 @@ AssemblyResult Assembler::assemble(const std::string& source) const {
     if (!ended) throw std::runtime_error("Diretiva END ausente");
     const uint32_t length=location-start;
     if (length==0) throw std::runtime_error("Programa não gera área de memória");
+    for (const auto& name:extdefs) if (!symbols.count(name)) throw std::runtime_error("EXTDEF não definido: "+name);
+    for (const auto& name:extrefs) if (symbols.count(name) || extdefs.count(name)) throw std::runtime_error("EXTREF conflita com símbolo local: "+name);
 
     // PASSAGEM 2: traduz cada linha usando a SYMTAB completa.
     std::vector<std::vector<uint8_t>> codes(lines.size());
-    std::vector<uint32_t> modifications;
+    // Símbolo vazio representa a própria seção. width usa meios-bytes: 05 em
+    // formato 4 e 06 para uma WORD que armazena um endereço relocável.
+    struct Modification { uint32_t address; unsigned width; std::string symbol; };
+    std::vector<Modification> modifications;
     bool base_set=false; uint32_t base=0; uint32_t entry=start;
     for (size_t index=0;index<lines.size();++index) {
         const Line& line=lines[index];
@@ -282,13 +303,20 @@ AssemblyResult Assembler::assemble(const std::string& source) const {
             bool symbolic=false; base=resolve(line.operand,symbols,line.number,symbolic); base_set=true; continue;
         }
         if (line.operation=="NOBASE") { if (!line.operand.empty()) fail(line.number,"NOBASE não recebe operando"); base_set=false; continue; }
+        if (line.operation=="EXTDEF" || line.operation=="EXTREF") continue;
         if (line.operation=="RESB" || line.operation=="RESW") continue;
         if (line.operation=="BYTE") { codes[index]=byte_value(line.operand,line.number); continue; }
         if (line.operation=="WORD") {
             std::string value=trim(line.operand);
             int64_t signed_value=0;
             if (!value.empty() && value[0]=='-') signed_value=-int64_t(number(value.substr(1),10,line.number));
-            else { bool symbolic=false; signed_value=resolve(value,symbols,line.number,symbolic); }
+            else if (extrefs.count(upper(value))) {
+                signed_value=0;
+                modifications.push_back({line.address,6,upper(value)});
+            } else {
+                bool symbolic=false; signed_value=resolve(value,symbols,line.number,symbolic);
+                if (symbolic) modifications.push_back({line.address,6,""});
+            }
             if (signed_value < -8388608 || signed_value > 0xffffff) fail(line.number,"WORD fora de 24 bits");
             append_u24(codes[index],uint32_t(signed_value)&0xffffff); continue;
         }
@@ -334,11 +362,12 @@ AssemblyResult Assembler::assemble(const std::string& source) const {
         bool symbolic=false;
         uint32_t target=0;
         if (!operand.empty() && operand[0]=='-') {
-            if (n || !i) fail(line.number,"valor negativo só é válido no modo imediato");
-            const uint32_t magnitude=number(operand.substr(1),10,line.number);
-            const uint32_t limit=extended?0x80000:0x800;
-            if (magnitude>limit) fail(line.number,"constante imediata negativa não cabe no formato escolhido");
-            target=(0u-magnitude)&(extended?0xfffff:0xfff);
+            // O campo imediato não distingue sinal de valores positivos altos.
+            // Rejeitar evita gerar silenciosamente um valor diferente.
+            fail(line.number,"constante imediata negativa não é suportada; use uma WORD negativa");
+        } else if (extrefs.count(upper(operand))) {
+            if (!extended) fail(line.number,"referência externa exige formato 4");
+            target=0; symbolic=true;
         } else target=resolve(operand,symbols,line.number,symbolic);
         const uint8_t first=uint8_t(op.code|(n?2:0)|(i?1:0));
         if (extended) {
@@ -346,7 +375,7 @@ AssemblyResult Assembler::assemble(const std::string& source) const {
             // depois um registro M começando no byte seguinte ao opcode.
             if (target>0xfffff) fail(line.number,"endereço não cabe no formato 4");
             codes[index]={first,uint8_t((x?0x80:0)|0x10|(target>>16)),uint8_t(target>>8),uint8_t(target)};
-            if (symbolic) modifications.push_back(line.address+1);
+            if (symbolic) modifications.push_back({line.address+1,5,extrefs.count(upper(operand))?upper(operand):""});
         } else {
             uint16_t field=0; uint8_t flags=x?0x80:0;
             if (!symbolic) {
@@ -366,7 +395,7 @@ AssemblyResult Assembler::assemble(const std::string& source) const {
 
     // ========================================================================
     // PARTE 4 - GERAÇÃO DOS REGISTROS OBJETO E DA LISTAGEM
-    // Empacota o resultado da segunda passagem em H/T/M/E e produz uma visão
+    // Empacota o resultado da segunda passagem em H/D/R/T/M/E e produz uma visão
     // legível com linha, endereço, código objeto e texto fonte original.
     // ========================================================================
 
@@ -374,6 +403,17 @@ AssemblyResult Assembler::assemble(const std::string& source) const {
     std::ostringstream object;
     std::string header_name=program_name.substr(0,6);
     object << "H^" << header_name << '^' << hex(start,6) << '^' << hex(length,6) << '\n';
+    // As declarações externas alimentam a ESTAB na primeira passagem do ligador.
+    if (!extdefs.empty()) {
+        object << 'D';
+        for (const auto& name:extdefs) object << '^' << name << '^' << hex(symbols.at(name),6);
+        object << '\n';
+    }
+    if (!extrefs.empty()) {
+        object << 'R';
+        for (const auto& name:extrefs) object << '^' << name;
+        object << '\n';
+    }
     std::vector<uint8_t> text; uint32_t text_start=0;
     // Cada registro T comporta no máximo 30 bytes contíguos. RESB e RESW
     // provocam uma quebra porque não produzem conteúdo no arquivo objeto.
@@ -397,9 +437,9 @@ AssemblyResult Assembler::assemble(const std::string& source) const {
         }
     }
     flush();
-    // Campos simbólicos de formato 4 usam cinco meios-bytes e precisam ser
-    // ajustados pelo carregador quando a seção for carregada em outro endereço.
-    for (uint32_t address : modifications) object << "M^" << hex(address,6) << "^05+" << header_name << '\n';
+    // Os campos simbólicos de formato 4 e WORD precisam ser ajustados pelo
+    // ligador ou pelo carregador quando a seção mudar de endereço.
+    for (const auto& modification : modifications) object << "M^" << hex(modification.address,6) << '^' << hex(modification.width,2) << '+' << (modification.symbol.empty()?header_name:modification.symbol) << '\n';
     object << "E^" << hex(entry,6) << '\n';
 
     // A listagem preserva inclusive comentários e linhas vazias para manter a

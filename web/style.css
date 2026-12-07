@@ -25,6 +25,13 @@ main{max-width:1440px;margin:auto;padding:34px 32px 60px}
 .panel{background:#121a2d;border:1px solid #28334a;border-radius:14px;padding:22px;box-shadow:0 8px 32px #03071525}
 .panel-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
 .panel h2{font-size:20px;letter-spacing:-.025em;margin:5px 0 0}
+/* O roteiro permanece visível junto ao fluxo sem alterar o estado da máquina. */
+.demonstrations{margin-bottom:20px;border-color:#3b665f}
+.demo-controls{align-items:end}
+.demo-controls select{min-width:min(100%,290px)}
+.demo-guide{margin-top:18px;padding:15px;background:#0d1c29;border:1px solid #2b4b4c;border-radius:8px;line-height:1.55;color:#c7d5df}
+.demo-guide strong{color:#91ead8}
+.demo-guide p{margin:7px 0 0}
 .tag{border:1px solid #344159;border-radius:5px;color:#9caac2;padding:5px 8px;font-size:10px;font-weight:700;letter-spacing:.07em}
 /* Campos de carga, endereço e botões compartilham o mesmo alinhamento. */
 .field-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
@@ -38,6 +45,12 @@ input:not([type=file]){display:block;width:145px;padding:10px 11px;margin-top:7p
 textarea{resize:vertical;width:100%;padding:14px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;line-height:1.6}
 #object{min-height:162px}
 #source{min-height:230px}
+#linkInput{min-height:190px}
+.section-description{color:#aab8ce;line-height:1.55;margin:-5px 0 18px}
+/* O endereço absoluto é exibido somente quando o modo correspondente é escolhido. */
+.link-settings{margin-top:18px;align-items:end}
+select{display:block;margin-top:7px;padding:10px 32px 10px 11px;color:#e8edf6;background:#0d1527;border:1px solid #354158;border-radius:7px;font:inherit}
+[hidden]{display:none!important}
 .listing{min-height:130px;color:#aebbd1;background:#0a1221}
 .file-button,button{cursor:pointer;border:1px solid #45536c;background:#1c2840;color:#e9eef8;padding:10px 14px;border-radius:7px;font-weight:700;transition:background .15s,border-color .15s,transform .15s}
 .file-button:hover,button:hover:not(:disabled){background:#293958;border-color:#7084a1}

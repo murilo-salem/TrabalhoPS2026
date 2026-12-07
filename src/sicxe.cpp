@@ -110,9 +110,16 @@ void SicXe::load(const std::string& object, uint32_t address) {
     const auto& header = records.front().fields;
     if (header.size() < 3) throw std::runtime_error("Registro H incompleto");
     const uint32_t origin = hex(header[1]), length = hex(header[2]);
+    if (header.size()>3) {
+        if (header.size()!=4 || header[3]!="A") throw std::runtime_error("Tipo de objeto inválido no registro H");
+        if (address!=origin) throw std::runtime_error("Objeto absoluto deve ser carregado no endereço de origem");
+    }
     // H informa origem e comprimento da seção; address é onde ela ficará agora.
     if (length == 0 || uint64_t(address)+length > memory_size) throw std::runtime_error("Programa não cabe na memória");
     auto fresh = std::vector<uint8_t>(memory_size, 0);
+    // present é relativo ao início carregado, ao contrário de fresh, indexado
+    // por endereço físico. Assim reservas não são confundidas com bytes zero.
+    auto present = std::vector<uint8_t>(length, 0);
     bool ended = false;
     uint32_t entry = address;
     const int64_t delta = int64_t(address) - origin;
@@ -139,8 +146,14 @@ void SicXe::load(const std::string& object, uint32_t address) {
             if (size > 30 || data.size() != size*2 || uint64_t(original)+size > uint64_t(origin)+length)
                 throw std::runtime_error("Tamanho inválido no registro T");
             const uint32_t target = relocated(original);
-            for (uint32_t i=0; i<size; ++i) fresh[target+i] = uint8_t(hex(data.substr(i*2,2)));
-        } else if (record.type == 'M') {
+            // Duas regiões T não podem definir o mesmo byte. Toda a validação
+            // ocorre em buffers temporários antes de substituir a máquina.
+            for (uint32_t i=0; i<size; ++i) {
+                if (present[target-address+i]) throw std::runtime_error("Registros T sobrepostos");
+                fresh[target+i] = uint8_t(hex(data.substr(i*2,2)));
+                present[target-address+i] = 1;
+            }
+        } else if (record.type == 'M' || record.type == 'B') {
             // M é aplicado depois, quando todos os bytes já estão presentes.
             continue;
         } else if (record.type == 'E') {
@@ -153,7 +166,43 @@ void SicXe::load(const std::string& object, uint32_t address) {
     // Passo 3: aplicar cada M sobre os bytes de fresh. A largura é medida em
     // nibbles; o caso comum de cinco nibbles altera 20 bits de uma instrução
     // de formato 4 e preserva as flags no nibble superior.
-    for (const auto& record : records) if (record.type == 'M') {
+    for (const auto& record : records) if (record.type == 'M' || record.type == 'B') {
+        if (record.type == 'B') {
+            // B^endereço^deslocamento^largura^[+|-]seção: deslocamento 0
+            // indica o bit mais significativo do byte; largura vai de 1 a 24.
+            if (record.fields.size() < 3 || record.fields.size() > 4)
+                throw std::runtime_error("Registro B inválido");
+            const uint32_t at = relocated(hex(record.fields[0]));
+            const uint32_t offset = hex(record.fields[1]), bits = hex(record.fields[2]);
+            if (offset > 7 || bits == 0 || bits > 24 ||
+                uint64_t(at)*8 + offset + bits > (uint64_t(address)+length)*8)
+                throw std::runtime_error("Campo inválido no registro B");
+            for (uint32_t i=0;i<(offset+bits+7)/8;++i)
+                if (!present[at-address+i]) throw std::runtime_error("Registro B refere bytes não definidos");
+            int64_t adjustment = delta;
+            if (record.fields.size() == 4 && !record.fields[3].empty()) {
+                const std::string& expression = record.fields[3];
+                if ((expression[0] != '+' && expression[0] != '-') || trim(expression.substr(1)) != trim(header[0]))
+                    throw std::runtime_error("Expressão inválida no registro B");
+                if (expression[0] == '-') adjustment = -delta;
+            }
+            // Lê da esquerda para a direita, soma o delta módulo 2^bits e
+            // reescreve somente o intervalo, preservando seus bits vizinhos.
+            uint32_t value = 0;
+            for (uint32_t i=0; i<bits; ++i) {
+                const uint32_t bit = offset+i;
+                value = (value<<1) | ((fresh[at+bit/8] >> (7-bit%8)) & 1u);
+            }
+            const uint32_t mask = (1u<<bits)-1;
+            value = uint32_t(int64_t(value)+adjustment) & mask;
+            for (uint32_t i=0; i<bits; ++i) {
+                const uint32_t bit = offset+i;
+                const uint8_t bit_mask = uint8_t(1u<<(7-bit%8));
+                auto& byte = fresh[at+bit/8];
+                byte = uint8_t((byte & ~bit_mask) | (((value>>(bits-1-i)) & 1u) ? bit_mask : 0));
+            }
+            continue;
+        }
         if (record.fields.size() < 2) throw std::runtime_error("Registro M incompleto");
         const uint32_t at = relocated(hex(record.fields[0]));
         const std::string width = record.fields[1].substr(0,2);
@@ -162,6 +211,8 @@ void SicXe::load(const std::string& object, uint32_t address) {
         const uint32_t digits = hex(width);
         if (digits == 0 || digits > 6 || uint64_t(at)+(digits+1)/2 > uint64_t(address)+length)
             throw std::runtime_error("Campo inválido no registro M");
+        for (uint32_t i=0;i<(digits+1)/2;++i)
+            if (!present[at-address+i]) throw std::runtime_error("Registro M refere bytes não definidos");
         int64_t adjustment = delta;
         if (!expression.empty()) {
             // Esta versão só aceita referência à própria seção; '+' e '-'

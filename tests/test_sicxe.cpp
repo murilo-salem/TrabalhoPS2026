@@ -56,11 +56,32 @@ int main() {
     assert(machine.byte(0x301)==0x10);
     assert(machine.byte(0x302)==0x03 && machine.byte(0x303)==0x00);
 
+    // Campo de 10 bits começa no terceiro bit e atravessa dois bytes; os
+    // três bits altos e três bits baixos adjacentes permanecem intactos.
+    machine.load("H^BITS^000000^000002\nT^000000^02^A005\nB^000000^03^0A^+BITS\nE^000000\n", 1);
+    assert(machine.byte(1)==0xA0 && machine.byte(2)==0x0D);
+    machine.load("H^BITS^000000^000002\nT^000000^02^A00D\nB^000000^03^0A^-BITS\nE^000000\n", 1);
+    assert(machine.byte(1)==0xA0 && machine.byte(2)==0x05);
+    bool invalid_bit=false;
+    try { machine.load("H^BAD^000000^000002\nT^000000^02^A005\nB^000001^07^02\nE^000000\n",1); }
+    catch (const std::runtime_error&) { invalid_bit=true; }
+    assert(invalid_bit && machine.name()=="BITS" && machine.byte(2)==0x05);
+    // Nenhum objeto malformado pode substituir a memória previamente carregada:
+    // testa sobreposição de T e modificações de bytes que T não forneceu.
+    for (const auto object : {
+        "H^BAD^000000^000003\nT^000000^02^0000\nT^000001^02^0000\nE^000000\n",
+        "H^BAD^000000^000003\nT^000000^01^00\nM^000000^06\nE^000000\n",
+        "H^BAD^000000^000003\nT^000000^01^00\nB^000000^07^02\nE^000000\n"}) {
+        bool rejected=false;
+        try { machine.load(object); } catch (const std::runtime_error&) { rejected=true; }
+        assert(rejected && machine.name()=="BITS" && machine.byte(2)==0x05);
+    }
+
     bool failed=false;
     try { machine.load("H^BAD^000000^000003\nT^000000^03^GG0000\nE^000000\n"); }
     catch (const std::runtime_error&) { failed=true; }
     assert(failed);
-    assert(machine.name()=="RELOC"); // Carga inválida preserva o programa anterior.
+    assert(machine.name()=="BITS"); // Carga inválida preserva o programa anterior.
 
     std::cout << "Todos os testes passaram.\n";
 }

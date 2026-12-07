@@ -15,11 +15,18 @@
   <main>
     <!-- A memória e a palavra seguem a convenção descrita em docs/IMPLEMENTACAO.md. -->
     <section class="intro">
-      <div><p class="eyebrow">COMPUTADOR HIPOTÉTICO</p><h1>Explore cada ciclo de execução.</h1><p>Carregue um programa objeto, avance pelas instruções e observe as mudanças nos registradores e na memória.</p></div>
+      <div><p class="eyebrow">COMPUTADOR HIPOTÉTICO</p><h1>Do código à execução.</h1><p>Expanda macros, monte e ligue módulos, carregue o programa e acompanhe cada instrução.</p></div>
       <div class="hero-stat"><span>MEMÓRIA</span><strong>1 MiB</strong><span>PALAVRA</span><strong>24 bits</strong></div>
     </section>
     <!-- Mensagens de erro e orientação são anunciadas sem recarregar a página. -->
     <div id="notice" class="notice" role="status" aria-live="polite"></div>
+    <!-- Roteiros apenas preenchem os campos; o usuário controla cada etapa. -->
+    <section class="panel demonstrations" aria-labelledby="demoTitle">
+      <div class="panel-heading"><div><p class="eyebrow">ROTEIROS PRONTOS</p><h2 id="demoTitle">Casos para demonstração</h2></div><span class="tag">EXEMPLOS</span></div>
+      <p class="section-description">Escolha um caso para preencher a etapa correspondente. O programa carregado só muda quando você clicar em Carregar programa.</p>
+      <div class="field-row demo-controls"><label for="demoCase">Caso <select id="demoCase"><option value="macros">Macros aninhadas e montagem</option><option value="relocavel">Ligação relocável</option><option value="absoluto">Ligação absoluta</option><option value="bits">Carga alinhada em bits</option><option value="laco">Execução de laço</option><option value="erro">Erro: símbolo externo ausente</option></select></label><button id="prepareDemo" class="primary" type="button">Preparar caso</button></div>
+      <div class="demo-guide" aria-live="polite"><strong id="demoTitleText"></strong><p id="demoSteps"></p><p id="demoExpected"></p></div>
+    </section>
     <div class="layout">
       <div class="main-column">
         <!-- O montador produz o programa objeto consumido pelo painel seguinte. -->
@@ -34,25 +41,40 @@
           <label for="listing" class="label">Listagem e endereços</label>
           <textarea id="listing" class="listing" readonly placeholder="A listagem da passagem 2 aparecerá aqui."></textarea>
         </section>
+        <!-- Módulos são combinados pelo servidor e podem ser enviados à carga. -->
+        <section class="panel linker">
+          <div class="panel-heading"><div><p class="eyebrow">02 / LIGAÇÃO</p><h2>Ligar módulos</h2></div><span class="tag">DUAS PASSAGENS</span></div>
+          <p class="section-description">Combine seções objeto e resolva referências externas. A ligação não altera o programa carregado.</p>
+          <div class="field-row"><label class="file-button">Adicionar arquivos objeto <input id="linkFiles" type="file" multiple accept=".obj,.txt"></label><span id="linkFileNames" class="muted">Arquivos são adicionados na ordem selecionada.</span></div>
+          <label for="linkInput" class="label">Módulos objeto</label>
+          <textarea id="linkInput" spellcheck="false" placeholder="Cole seções H/D/R/T/M/B/E consecutivas ou adicione arquivos objeto."></textarea>
+          <div class="field-row"><button id="useAssembled" type="button">Adicionar objeto montado</button><button id="linkExample" type="button" class="text-button">Inserir exemplo de ligação</button></div>
+          <div class="field-row link-settings"><label for="linkMode">Modo de ligação <select id="linkMode"><option value="relocavel">Relocável</option><option value="absoluto">Absoluto</option></select></label><label for="linkAddress" id="linkAddressLabel" hidden>Endereço de ligação <input id="linkAddress" value="0x01000"></label><button id="link" class="primary" type="button">Ligar módulos</button></div>
+          <p id="linkHint" class="hint">A relocação final será aplicada ao carregar o objeto.</p>
+          <label for="linkOutput" class="label">Objeto ligado</label>
+          <textarea id="linkOutput" class="listing" readonly placeholder="O objeto ligado aparecerá aqui."></textarea>
+          <div class="field-row"><button id="useLinked" type="button" disabled>Usar objeto na carga</button><button id="downloadLinked" type="button" disabled>Baixar objeto</button></div>
+          <p class="hint">O ligador aceita H/D/R/T/M/B/E separados por ^, incluindo modificações alinhadas em bits.</p>
+        </section>
         <!-- Carregamento de registros objeto; escolher um arquivo ainda não o executa. -->
         <section class="panel loader">
-          <div class="panel-heading"><div><p class="eyebrow">02 / CARGA</p><h2>Programa objeto</h2></div><span class="tag">H · T · M · E</span></div>
+          <div class="panel-heading"><div><p class="eyebrow">03 / CARGA</p><h2>Programa objeto</h2></div><span class="tag">H · T · M · B · E</span></div>
           <div class="field-row"><label class="file-button">Escolher arquivo <input id="file" type="file" accept=".obj,.txt,.sic,.*"></label><span id="fileName" class="muted">ou cole o conteúdo abaixo</span></div>
           <label for="object" class="label">Registros objeto</label>
           <textarea id="object" spellcheck="false" placeholder="H^PROG^000000^00000C&#10;T^000000^0C^...&#10;E^000000"></textarea>
-          <div class="field-row bottom"><label for="loadAddress">Endereço de carga <input id="loadAddress" value="0x00000" inputmode="text"></label><button id="load" class="primary">Carregar programa</button></div>
+          <div class="field-row bottom"><label for="loadAddress">Endereço de carga <input id="loadAddress" value="0x00000" inputmode="text"></label><button id="load" class="primary">Carregar programa</button></div><p class="hint">O carregador aceita registros M em meios-bytes e B alinhados por bits. Objetos absolutos devem ser carregados no endereço de ligação.</p>
           <button id="example" class="text-button">Inserir exemplo de soma →</button>
         </section>
         <!-- Execução por passo, limite de passos e parada antes do endereço informado. -->
         <section class="panel controls">
-          <div class="panel-heading"><div><p class="eyebrow">03 / EXECUÇÃO</p><h2>Controle</h2></div><span id="programName" class="tag">—</span></div>
+          <div class="panel-heading"><div><p class="eyebrow">04 / EXECUÇÃO</p><h2>Controle</h2></div><span id="programName" class="tag">—</span></div>
           <div class="actions"><button id="step" class="primary" disabled>Avançar 1 instrução</button><button id="run" disabled>Executar</button><button id="reset" disabled>Reiniciar</button></div>
           <div class="field-row settings"><label for="limit">Limite de passos <input id="limit" type="number" min="1" max="100000" value="10000"></label><label for="breakpoint">Parar antes do endereço <input id="breakpoint" placeholder="0x... (opcional)"></label></div>
           <div class="run-meta"><div><span>PC</span><strong id="pc">00000</strong></div><div><span>PASSOS</span><strong id="steps">0</strong></div><div><span>CC</span><strong id="cc">=</strong></div></div>
         </section>
         <!-- Janela de 16 bytes por linha; o botão pode seguir ou não o PC. -->
         <section class="panel memory-panel">
-          <div class="panel-heading"><div><p class="eyebrow">04 / INSPEÇÃO</p><h2>Memória</h2></div><span class="tag">HEXADECIMAL</span></div>
+          <div class="panel-heading"><div><p class="eyebrow">05 / INSPEÇÃO</p><h2>Memória</h2></div><span class="tag">HEXADECIMAL</span></div>
           <div class="field-row"><label for="memoryAddress">Endereço inicial <input id="memoryAddress" value="0x00000"></label><button id="inspect">Inspecionar</button><button id="follow" class="text-button active" aria-pressed="true">Seguir PC: ligado</button></div>
           <div class="memory-wrap"><table class="memory-table"><thead><tr><th>ENDEREÇO</th><th colspan="16">BYTES</th><th>ASCII</th></tr></thead><tbody id="memory"></tbody></table></div>
           <p class="hint">O byte destacado indica o contador de programa.</p>
@@ -62,7 +84,7 @@
         <!-- Registradores e ajuda refletem o recorte de instruções do trabalho. -->
         <section class="panel registers"><div class="panel-heading"><div><p class="eyebrow">ESTADO</p><h2>Registradores</h2></div><span class="tag">HEX / DEC</span></div><div id="registers" class="register-grid"></div></section>
         <section class="panel help"><p class="eyebrow">PRIMEIRO TRABALHO</p><h2>Conjunto de instruções</h2><p>Esta versão executa as instruções em preto na tabela do enunciado. Instruções em vermelho, incluindo ponto flutuante e entrada/saída, encerram a execução com uma mensagem explicativa.</p><p>O registrador F de 48 bits é exibido conforme a tabela de registradores; permanece zerado nesta etapa.</p></section>
-        <section class="panel help"><p class="eyebrow">REFERÊNCIA RÁPIDA</p><h2>Como usar</h2><ol><li>Escolha ou escreva um fonte, que pode conter macros.</li><li>Monte e confira <code>MASMAPRG.ASM</code>, a listagem e o objeto.</li><li>Carregue o objeto e avance ou execute o programa.</li><li>Veja os efeitos nos registradores e na memória.</li></ol></section>
+        <section class="panel help"><p class="eyebrow">REFERÊNCIA RÁPIDA</p><h2>Como usar</h2><ol><li>Monte o fonte com ou sem macros.</li><li>Opcionalmente, adicione módulos e escolha o modo de ligação.</li><li>Use o objeto ligado na carga ou carregue um objeto diretamente.</li><li>Execute e inspecione registradores e memória.</li></ol></section>
       </aside>
     </div>
   </main>

@@ -89,6 +89,14 @@ int main() {
             "OTHER WORD 2\n"
             "      END P\n");
         check(nested_definition.find("ADD #4")!=std::string::npos && nested_definition.find("LDA OTHER")!=std::string::npos,"definição aninhada");
+        // Reutilizar &X na definição interna não deve capturar o argumento de
+        // OUTER; chamadas sucessivas também precisam redefinir INNER corretamente.
+        const std::string shadowed=processor.process(
+            "OUTER MACRO &X\nINNER MACRO &X\n LDA #&X\n MEND\n INNER 2\n MEND\n"
+            "P START 0\n OUTER 1\n OUTER 3\n RSUB\n END P\n");
+        const auto first_inner=shadowed.find("LDA #2");
+        check(first_inner!=std::string::npos && shadowed.find("LDA #2",first_inner+1)!=std::string::npos,
+              "parâmetros locais e redefinição aninhada");
 
         // O resultado do pré-processamento deve continuar sendo aceito pelo
         // montador e executável pela máquina já existente.
