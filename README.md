@@ -2,6 +2,14 @@
 
 Simulador e macro-montador SIC/XE em C++17 com interface visual local no navegador, adaptado às instruções em preto do `PRIMEIRO_TRABALHO_SIC_XE.pdf`. C++ foi mantido conforme orientação do responsável pelo projeto. O processador de macros de uma passagem, o montador de duas passagens, o executor e a interface operam integrados: processamento de macros, montagem de fonte, carga de programas objeto, execução por instrução, execução limitada, ponto de parada, reinício e inspeção de registradores e memória.
 
+## Integrantes
+
+Murilo Salem
+Luísa Böhm
+Henrique Reis
+Luiz Felipe
+Gabriel Porto
+
 ## Compilar e executar
 
 Na pasta do projeto, execute:
